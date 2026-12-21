@@ -74,6 +74,7 @@ def merge_stats(stats_list):
     """
     Merge stats only when all feature/stat shapes are consistent.
     If shapes are inconsistent, raise an error instead of padding.
+    Pool population variances using the same weights as the feature means.
     """
     merged_stats = {}
 
@@ -106,35 +107,28 @@ def merge_stats(stats_list):
                     f"Inconsistent shapes for feature '{feature}', stat '{stat_type}': {shapes}"
                 )
 
+        counts = None
+        if all("count" in stats[feature] for stats in stats_list):
+            counts = [stats[feature]["count"][0] for stats in stats_list]
+
         # Merge values directly with numpy, without padding
         for stat_type in common_stat_types:
             values = [np.array(stats[feature][stat_type]) for stats in stats_list]
 
             try:
                 if stat_type == "mean":
-                    if all("count" in stats[feature] for stats in stats_list):
-                        counts = [stats[feature]["count"][0] for stats in stats_list]
-                        total_count = sum(counts)
-                        weighted_values = [
-                            val * count / total_count
-                            for val, count in zip(values, counts, strict=False)
-                        ]
-                        merged = np.sum(weighted_values, axis=0)
-                    else:
-                        merged = np.mean(values, axis=0)
+                    merged = np.average(values, axis=0, weights=counts)
 
                 elif stat_type == "std":
-                    if all("count" in stats[feature] for stats in stats_list):
-                        counts = [stats[feature]["count"][0] for stats in stats_list]
-                        total_count = sum(counts)
-                        variances = [val**2 for val in values]
-                        weighted_variances = [
-                            var * count / total_count
-                            for var, count in zip(variances, counts, strict=False)
-                        ]
-                        merged = np.sqrt(np.sum(weighted_variances, axis=0))
-                    else:
+                    if counts is None and "mean" not in merged_stats[feature]:
                         merged = np.mean(values, axis=0)
+                    else:
+                        variances = np.square(values)
+                        if "mean" in merged_stats[feature]:
+                            means = np.array([stats[feature]["mean"] for stats in stats_list])
+                            offsets = means - merged_stats[feature]["mean"]
+                            variances = variances + np.square(offsets)
+                        merged = np.sqrt(np.average(variances, axis=0, weights=counts))
 
                 elif stat_type == "max":
                     merged = np.maximum.reduce(values)
@@ -148,14 +142,8 @@ def merge_stats(stats_list):
                 print(f"Warning: Error processing {feature}.{stat_type}: {e}")
                 raise
 
-        if all("count" in stats[feature] for stats in stats_list):
-            try:
-                merged_stats[feature]["count"] = [
-                    sum(stats[feature]["count"][0] for stats in stats_list)
-                ]
-            except Exception as e:
-                print(f"Warning: Error processing {feature}.count: {e}")
-                raise
+        if counts is not None:
+            merged_stats[feature]["count"] = [sum(counts)]
 
     return merged_stats
 
