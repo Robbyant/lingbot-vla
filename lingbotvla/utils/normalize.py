@@ -111,8 +111,10 @@ class RunningStats:
             old_edges = self._bin_edges[i]
             new_edges = np.linspace(self._min[i], self._max[i], self._num_quantile_bins + 1)
 
-            # Redistribute the existing histogram counts to the new bins
-            new_hist, _ = np.histogram(old_edges[:-1], bins=new_edges, weights=self._histograms[i])
+            # The initial edges are padded. Keep the first bin's weight even
+            # when its left edge falls just below the new histogram range.
+            left_edges = np.clip(old_edges[:-1], new_edges[0], new_edges[-1])
+            new_hist, _ = np.histogram(left_edges, bins=new_edges, weights=self._histograms[i])
 
             self._histograms[i] = new_hist
             self._bin_edges[i] = new_edges
